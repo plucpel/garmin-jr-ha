@@ -46,6 +46,7 @@ EVENT_MESSAGE_RECEIVED = "garmin_jr_message_received"
 # Services
 SERVICE_SEND_MESSAGE = "send_message"
 SERVICE_REQUEST_LOCATION_UPDATE = "request_location_update"
+SERVICE_START_LIVE_TRACK = "start_live_track"
 SERVICE_SPOT_PLANE = "spot_plane"
 SERVICE_PROCESS_BOUNCE_MESSAGE = "process_bounce_message"
 

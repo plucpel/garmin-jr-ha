@@ -44,6 +44,7 @@ from .const import (
     PLATFORMS,
     SERVICE_PROCESS_BOUNCE_MESSAGE,
     SERVICE_REQUEST_LOCATION_UPDATE,
+    SERVICE_START_LIVE_TRACK,
     SERVICE_SEND_MESSAGE,
     SERVICE_SPOT_PLANE,
 )
@@ -200,6 +201,21 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         _LOGGER.debug("Requested location refresh for %s", target_device_id)
         await coordinator.async_request_refresh()
 
+    async def async_handle_start_live_track(call: Any) -> None:
+        """Handle start_live_track service call."""
+        target = str(call.data.get(ATTR_TARGET, "")).strip()
+
+        coordinator, kid_id, kid_data, _, target_device_id = find_child_target(hass, target)
+        if not coordinator or not target_device_id:
+            raise HomeAssistantError(f"Could not find Garmin Jr child profile matching target: {target}")
+
+        success = await hass.async_add_executor_job(
+            coordinator.client.start_live_track, target_device_id
+        )
+        if not success:
+            raise HomeAssistantError(f"Failed to start Garmin Jr LiveTrack for {target_device_id}")
+        _LOGGER.debug("Started LiveTrack for %s", target_device_id)
+
     async def async_handle_spot_plane(call: Any) -> ServiceResponse:
         """Handle spot_plane service call: find overhead planes and optionally message watch."""
         target = str(call.data.get(ATTR_TARGET, "")).strip()
@@ -340,6 +356,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         DOMAIN,
         SERVICE_REQUEST_LOCATION_UPDATE,
         async_handle_request_location_update,
+        schema=SERVICE_REQUEST_LOCATION_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_START_LIVE_TRACK,
+        async_handle_start_live_track,
         schema=SERVICE_REQUEST_LOCATION_SCHEMA,
     )
     hass.services.async_register(

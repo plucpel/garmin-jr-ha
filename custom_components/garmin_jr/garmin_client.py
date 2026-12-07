@@ -1166,6 +1166,20 @@ class GarminJrClient:
             _LOGGER.debug("Location refresh instruction dispatched to %s", device_or_kid_id)
         return sent
 
+    def start_live_track(self, device_or_kid_id: str | int) -> bool:
+        """Start continuous Garmin Bounce LiveTrack on the child's watch over LTE."""
+        url = f"{GCS_API_BASE_URL}/device-instruction/api/v1/family/{device_or_kid_id}/start-family-track"
+        sent = self._post_with_retry(
+            url,
+            endpoint_name="start-family-track",
+            target_label=device_or_kid_id,
+            success_codes=(200, 201, 202, 204),
+            json_payload=None,
+        )
+        if sent:
+            _LOGGER.debug("LiveTrack instruction dispatched to %s", device_or_kid_id)
+        return sent
+
     def fetch_all_data(self, local_today: str | None = None) -> dict[str, dict[str, Any]]:
         """Fetch all child devices, steps, location, messages, geofences, and telemetry."""
         if not self.client.is_authenticated:
