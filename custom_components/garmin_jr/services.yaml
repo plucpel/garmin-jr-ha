@@ -98,3 +98,15 @@ process_bounce_message:
       selector:
         boolean:
 
+
+start_live_track:
+  name: Start LiveTrack
+  description: Start continuous Garmin Bounce LiveTrack on the child's watch over LTE.
+  fields:
+    target:
+      name: Target Child
+      description: The name or child profile ID of the watch to start LiveTrack on. If omitted, targets the first available child.
+      required: false
+      example: 'Alex'
+      selector:
+        text:
