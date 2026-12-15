@@ -165,6 +165,10 @@ class GarminJrSchoolModeSwitch(
         """Turn off School Mode (e.g. for holiday / vacation / weekend / ped day)."""
         self._manual_override = False
         child_data = self._child_data
+        prev_mode = str((child_data.get("school_mode") or {}).get("mode") or "")
+        saved_modes = getattr(self.coordinator, "_school_mode_saved_modes", None)
+        if isinstance(saved_modes, dict) and prev_mode.upper() in ("ALL", "RESTRICTED"):
+            saved_modes[self.child_id] = prev_mode
         if "school_mode" in child_data and isinstance(child_data["school_mode"], dict):
             child_data["school_mode"]["mode"] = "Off"
             child_data["school_mode"]["enabled"] = False

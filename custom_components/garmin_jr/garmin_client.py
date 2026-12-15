@@ -625,7 +625,8 @@ class GarminJrClient:
             elif cur_mode.upper() in ("ALL", "RESTRICTED"):
                 candidate = cur_mode
             else:
-                candidate = "ALL"
+                # Default to RESTRICTED ("Silent & restricted") — in Garmin's API, ALL is "Silent" only.
+                candidate = "RESTRICTED"
             sm["mode"] = candidate.capitalize() if use_title else candidate.upper()
 
         kid_token = self._get_kid_diauth_token(kid_connect_id)

@@ -397,7 +397,8 @@ class GarminJrDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         device_id = child_data.get("device_id") or child_data.get("deviceId")
 
         if connect_id and device_id and hasattr(self.client, "set_kid_school_mode"):
-            saved_mode = self._school_mode_saved_modes.get(child_id, "ALL")
+            # Default to RESTRICTED ("Silent & restricted") — in Garmin's API, ALL is "Silent" only.
+            saved_mode = self._school_mode_saved_modes.get(child_id, "RESTRICTED")
             updated_sm = await self.hass.async_add_executor_job(
                 self.client.set_kid_school_mode,
                 connect_id,
@@ -876,7 +877,7 @@ class GarminJrDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
                         data[cid]["school_mode"]["mode"] = "Off"
                         data[cid]["school_mode"]["enabled"] = False
                     elif override and "school_mode" in data[cid] and isinstance(data[cid]["school_mode"], dict):
-                        if data[cid]["school_mode"].get("mode") == "Off":
+                        if str(data[cid]["school_mode"].get("mode") or "").upper() == "OFF":
                             data[cid]["school_mode"]["mode"] = "Restricted"
                             data[cid]["school_mode"]["enabled"] = True
 

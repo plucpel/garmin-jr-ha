@@ -2017,6 +2017,111 @@ class TestGarminJrClient(unittest.TestCase):
         self.assertIsNone(attrs_restored["restore_at"])
         print("  [OK] v1.5.24 watch SchoolMode PUT sync, Safe Zone bypass, pedago trigger, and auto-restore verified!")
 
+    @patch("custom_components.garmin_jr.garmin_client.requests.put")
+    @patch("custom_components.garmin_jr.garmin_client.requests.get")
+    def test_v1525_school_mode_defaults_to_restricted(self, mock_get, mock_put):
+        """Verify School Mode re-enable defaults to RESTRICTED (Silent & restricted) rather than ALL (Silent)."""
+        import asyncio
+        from custom_components.garmin_jr.coordinator import GarminJrDataUpdateCoordinator
+        from custom_components.garmin_jr.switch import GarminJrSchoolModeSwitch
+
+        class MockResp:
+            def __init__(self, status_code, json_data=None):
+                self.status_code = status_code
+                self._json = json_data or {}
+                self.text = json.dumps(self._json)
+
+            def json(self):
+                return self._json
+
+        # 1. garmin_client.set_kid_school_mode defaults to RESTRICTED / Restricted when active_mode is omitted
+        client = GarminJrClient(token_data={"di_token": "mock", "it_token": "mock_it"})
+        client.client.di_token = "mock"
+        client._get_kid_diauth_token = MagicMock(return_value="tok_kid")
+
+        upper_off = {
+            "deviceId": 30000001,
+            "nickname": "Ben",
+            "schoolMode": {
+                "mode": "OFF",
+                "startTime": 28920,
+                "endTime": 54360,
+                "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+            },
+        }
+        title_off = {
+            "deviceId": 30000001,
+            "nickname": "Ben",
+            "schoolMode": {
+                "mode": "Off",
+                "startTime": 28920,
+                "endTime": 54360,
+                "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+            },
+        }
+        mock_get.side_effect = [MockResp(200, upper_off), MockResp(200, title_off)]
+        put_modes = []
+
+        def _fake_put(url, headers=None, json=None, timeout=15):
+            put_modes.append(json["schoolMode"]["mode"])
+            return MockResp(200, json)
+
+        mock_put.side_effect = _fake_put
+
+        res_upper = client.set_kid_school_mode(20000001, 30000001, enabled=True)
+        res_title = client.set_kid_school_mode(20000001, 30000001, enabled=True)
+        self.assertEqual(res_upper["mode"], "RESTRICTED")
+        self.assertEqual(res_title["mode"], "Restricted")
+        self.assertEqual(put_modes, ["RESTRICTED", "Restricted"])
+
+        # 2. coordinator.async_sync_child_school_mode defaults to RESTRICTED when saved_modes is empty (e.g., after HA restart)
+        mock_hass = MagicMock()
+        mock_hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
+        mock_entry = MagicMock()
+        mock_entry.entry_id = "e_v1525"
+        mock_entry.data = {}
+        mock_entry.options = {}
+
+        fake_client = MagicMock()
+        fake_client.set_kid_school_mode = MagicMock(
+            side_effect=lambda cid, did, enabled, active_mode=None: {
+                "mode": (active_mode or "RESTRICTED").upper() if enabled else "OFF",
+                "startTime": 28920,
+                "endTime": 54360,
+                "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+            }
+        )
+
+        coord = GarminJrDataUpdateCoordinator(mock_hass, mock_entry, fake_client)
+        coord.data = {
+            "10000001": {
+                "child_id": "10000001",
+                "connect_id": 20000001,
+                "device_id": 30000001,
+                "school_mode": {
+                    "mode": "OFF",
+                    "startTime": 28920,
+                    "endTime": 54360,
+                    "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+                },
+            }
+        }
+        # Empty _school_mode_saved_modes simulates HA restart while watch was OFF
+        asyncio.run(coord.async_sync_child_school_mode("10000001", True, auto_restore=False))
+        fake_client.set_kid_school_mode.assert_called_once_with(20000001, 30000001, True, "RESTRICTED")
+        self.assertEqual(coord.data["10000001"]["school_mode"]["mode"], "RESTRICTED")
+
+        # 3. switch.async_turn_off preserves prior RESTRICTED mode before setting local state to Off
+        fake_client.set_kid_school_mode.reset_mock()
+        coord._school_mode_saved_modes.clear()
+        coord.data["10000001"]["school_mode"]["mode"] = "RESTRICTED"
+        switch = GarminJrSchoolModeSwitch(coord, "10000001")
+        switch.async_write_ha_state = MagicMock()
+        asyncio.run(switch.async_turn_off())
+        self.assertEqual(coord._school_mode_saved_modes.get("10000001"), "RESTRICTED")
+        fake_client.set_kid_school_mode.assert_called_once_with(20000001, 30000001, False, "RESTRICTED")
+        print("  [OK] v1.5.25 School Mode RESTRICTED fallback and turn_off mode preservation verified!")
+
 
 if __name__ == "__main__":
     unittest.main()
