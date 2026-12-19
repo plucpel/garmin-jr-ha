@@ -177,7 +177,7 @@ class GarminJrSchoolModeSwitch(
         self.coordinator.reset_school_mode_pause()
         sync_fn = getattr(self.coordinator, "async_sync_child_school_mode", None)
         if callable(sync_fn):
-            res = sync_fn(self.child_id, False)
+            res = sync_fn(self.child_id, False, auto_restore=False)
             if inspect.isawaitable(res):
                 await res
         self.async_write_ha_state()

@@ -2122,6 +2122,82 @@ class TestGarminJrClient(unittest.TestCase):
         fake_client.set_kid_school_mode.assert_called_once_with(20000001, 30000001, False, "RESTRICTED")
         print("  [OK] v1.5.25 School Mode RESTRICTED fallback and turn_off mode preservation verified!")
 
+    def test_v1526_manual_turn_off_stays_off_without_auto_restore(self):
+        """Manual switch.turn_off must stay off indefinitely (no 15:07 auto-restore) even if a no-school message is sent."""
+        import asyncio
+        import datetime as dt_mod
+        from custom_components.garmin_jr.coordinator import GarminJrDataUpdateCoordinator
+        from custom_components.garmin_jr.switch import GarminJrSchoolModeSwitch
+
+        mock_hass = MagicMock()
+        mock_hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
+        mock_entry = MagicMock()
+        mock_entry.entry_id = "e_v1526"
+        mock_entry.data = {}
+        mock_entry.options = {}
+
+        fake_client = MagicMock()
+        fake_client.set_kid_school_mode = MagicMock(
+            side_effect=lambda cid, did, enabled, active_mode=None: {
+                "mode": (active_mode or "RESTRICTED").upper() if enabled else "OFF",
+                "startTime": 28920,
+                "endTime": 54360,
+                "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+            }
+        )
+
+        coord = GarminJrDataUpdateCoordinator(mock_hass, mock_entry, fake_client)
+        coord.data = {
+            "10000001": {
+                "child_id": "10000001",
+                "connect_id": 20000001,
+                "device_id": 30000001,
+                "school_mode": {
+                    "mode": "RESTRICTED",
+                    "startTime": 28920,
+                    "endTime": 54360,
+                    "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"],
+                },
+            }
+        }
+
+        switch = GarminJrSchoolModeSwitch(coord, "10000001")
+        switch.async_write_ha_state = MagicMock()
+
+        # 1. Manual switch.turn_off clears any auto-restore and sets restore_at = None
+        fri_morning = dt_mod.datetime(2026, 12, 18, 7, 0, 0, tzinfo=dt_mod.timezone.utc)
+        with patch("custom_components.garmin_jr.coordinator.dt_util.now", return_value=fri_morning):
+            asyncio.run(switch.async_turn_off())
+
+        self.assertFalse(switch.is_on)
+        self.assertNotIn("10000001", coord._school_mode_day_off_restore_at)
+        self.assertIsNone(switch.extra_state_attributes["restore_at"])
+
+        # 2. A subsequent no-school message (auto_restore=True) while already permanently OFF must NOT attach a 15:07 timer
+        with patch("custom_components.garmin_jr.coordinator.dt_util.now", return_value=fri_morning):
+            asyncio.run(coord.async_sync_child_school_mode("10000001", False, auto_restore=True))
+
+        self.assertNotIn("10000001", coord._school_mode_day_off_restore_at)
+        self.assertIsNone(switch.extra_state_attributes["restore_at"])
+
+        # Advancing past 15:07 must keep School Mode OFF
+        fri_after = dt_mod.datetime(2026, 12, 18, 15, 8, 0, tzinfo=dt_mod.timezone.utc)
+        coord._check_school_mode_auto_restore(fri_after)
+        self.assertFalse(switch.is_on)
+
+        # 3. Manual switch.turn_off also cancels a previously scheduled 1-day pedago restore timer
+        coord.data["10000001"]["school_mode"]["mode"] = "RESTRICTED"
+        coord._school_mode_overrides.clear()
+        with patch("custom_components.garmin_jr.coordinator.dt_util.now", return_value=fri_morning):
+            asyncio.run(coord.async_sync_child_school_mode("10000001", False, auto_restore=True))
+        self.assertIn("10000001", coord._school_mode_day_off_restore_at)
+
+        with patch("custom_components.garmin_jr.coordinator.dt_util.now", return_value=fri_morning):
+            asyncio.run(switch.async_turn_off())
+        self.assertNotIn("10000001", coord._school_mode_day_off_restore_at)
+        self.assertIsNone(switch.extra_state_attributes["restore_at"])
+        print("  [OK] v1.5.26 manual School Mode turn_off stays off without 15:07 auto-restore verified!")
+
 
 if __name__ == "__main__":
     unittest.main()

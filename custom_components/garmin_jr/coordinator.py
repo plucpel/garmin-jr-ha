@@ -367,21 +367,33 @@ class GarminJrDataUpdateCoordinator(DataUpdateCoordinator[dict[str, dict[str, An
         child_data = self.data.get(child_id, {}) if isinstance(self.data, dict) else {}
 
         cur_mode = str((child_data.get("school_mode") or {}).get("mode") or "")
+        already_off_permanently = (
+            child_id not in self._school_mode_day_off_restore_at
+            and (
+                self._school_mode_overrides.get(child_id) is False
+                or cur_mode.upper() == "OFF"
+            )
+        )
         if cur_mode.upper() in ("ALL", "RESTRICTED"):
             self._school_mode_saved_modes[child_id] = cur_mode
 
         self.set_child_school_mode_override(child_id, enabled)
 
         if not enabled and auto_restore:
-            entry_opts = getattr(self.entry, "options", None) if hasattr(self, "entry") else None
-            target_restore = restore_at or _compute_school_mode_restore_dt(
-                child_data,
-                dt_util.now(),
-                entry_opts,
-            )
-            self._school_mode_day_off_restore_at[child_id] = target_restore
-            if isinstance(child_data, dict) and child_data:
-                child_data["school_mode_restore_at"] = target_restore.isoformat()
+            if not already_off_permanently:
+                entry_opts = getattr(self.entry, "options", None) if hasattr(self, "entry") else None
+                target_restore = restore_at or _compute_school_mode_restore_dt(
+                    child_data,
+                    dt_util.now(),
+                    entry_opts,
+                )
+                self._school_mode_day_off_restore_at[child_id] = target_restore
+                if isinstance(child_data, dict) and child_data:
+                    child_data["school_mode_restore_at"] = target_restore.isoformat()
+        elif not enabled and not auto_restore:
+            self._school_mode_day_off_restore_at.pop(child_id, None)
+            if isinstance(child_data, dict):
+                child_data.pop("school_mode_restore_at", None)
         elif enabled:
             self._school_mode_day_off_restore_at.pop(child_id, None)
             self._school_mode_overrides.pop(child_id, None)
